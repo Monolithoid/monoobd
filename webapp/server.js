@@ -519,10 +519,13 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .hist-thumb{position:relative;border-radius:8px;overflow:hidden;border:2px solid #334155;cursor:pointer;transition:border-color .2s}
 .hist-thumb:hover{border-color:#f97316}
 .hist-thumb.sel{border-color:#f97316;box-shadow:0 0 0 2px rgba(249,115,22,.35)}
-.hist-reuse{position:absolute;top:0;left:0;right:0;background:rgba(249,115,22,.9);color:#fff;
+.hist-reuse{position:absolute;top:0;left:0;right:22px;background:rgba(249,115,22,.9);color:#fff;
   font-size:.6rem;font-weight:600;padding:.15rem .3rem;text-align:center;opacity:0;transition:opacity .2s}
 .hist-thumb:hover .hist-reuse{opacity:1}
 .hist-thumb img{width:100px;height:100px;object-fit:cover;display:block;background:#334155}
+.hist-del{position:absolute;top:0;right:0;z-index:1;width:22px;height:22px;padding:0;border-radius:0 0 0 6px;
+  background:rgba(127,29,29,.9);color:#fff;font-size:.9rem;line-height:1}
+.hist-del:hover{background:#b91c1c}
 .hist-label{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.65);
   font-size:.6rem;color:#e2e8f0;padding:.2rem .3rem;text-align:center;line-height:1.2}
 
@@ -732,6 +735,14 @@ function renderHistory(renders){
       reuse.textContent = '↻ Repasser';
       div.appendChild(reuse);
     }
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'hist-del';
+    del.textContent = '×';
+    del.title = 'Supprimer ce rendu';
+    del.setAttribute('aria-label', 'Supprimer ce rendu');
+    del.onclick = function(e){ e.stopPropagation(); deleteHistRender(r.id, div); };
+    div.appendChild(del);
     div.onclick = function(){ reuseRender(r); };
     histGrid.appendChild(div);
   });
@@ -741,6 +752,17 @@ function markHistSel(id){
   [].forEach.call(histGrid.children, function(el){
     el.classList.toggle('sel', !!id && el.dataset.renderId === id);
   });
+}
+
+async function deleteHistRender(renderId, thumb){
+  var projectId = currentProjectId;
+  if(!projectId || !window.confirm('Supprimer ce rendu ? Le croquis original restera archivé.')) return;
+  var resp = await fetch('/api/projects/' + projectId + '/renders/' + renderId, { method: 'DELETE' })
+    .catch(function(){ return null; });
+  if(!resp || !resp.ok){ window.alert('Erreur lors de la suppression'); return; }
+  thumb.remove();
+  if(!histGrid.children.length) histDiv.classList.remove('show');
+  await loadProjects();
 }
 
 // Reloads the original sketch of a render from the history as the current file
