@@ -12,7 +12,7 @@ const path      = require('path');
 const crypto    = require('crypto');
 const backends  = require('./backends');
 const settings  = require('./settings');
-const SETTINGS_HTML = require('./settings-page');
+const { page: SETTINGS_HTML, overlay: SETTINGS_OVERLAY } = require('./settings-page');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -141,7 +141,9 @@ app.put('/api/settings', auth, (req, res) => {
   // JSON only: a cross-site HTML form cannot send this content type.
   if (!req.is('application/json')) return res.status(415).json({ error: 'JSON attendu' });
   try {
+    const before = settings.get('defaultBackend');
     settings.save(req.body);
+    if (settings.get('defaultBackend') !== before) req.session.lastBackend = '';
     res.json({ fields: settings.describe() });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -517,10 +519,13 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .hist-thumb{position:relative;border-radius:8px;overflow:hidden;border:2px solid #334155;cursor:pointer;transition:border-color .2s}
 .hist-thumb:hover{border-color:#f97316}
 .hist-thumb.sel{border-color:#f97316;box-shadow:0 0 0 2px rgba(249,115,22,.35)}
-.hist-reuse{position:absolute;top:0;left:0;right:0;background:rgba(249,115,22,.9);color:#fff;
+.hist-reuse{position:absolute;top:0;left:0;right:22px;background:rgba(249,115,22,.9);color:#fff;
   font-size:.6rem;font-weight:600;padding:.15rem .3rem;text-align:center;opacity:0;transition:opacity .2s}
 .hist-thumb:hover .hist-reuse{opacity:1}
 .hist-thumb img{width:100px;height:100px;object-fit:cover;display:block;background:#334155}
+.hist-del{position:absolute;top:0;right:0;z-index:1;width:22px;height:22px;padding:0;border-radius:0 0 0 6px;
+  background:rgba(127,29,29,.9);color:#fff;font-size:.9rem;line-height:1}
+.hist-del:hover{background:#b91c1c}
 .hist-label{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.65);
   font-size:.6rem;color:#e2e8f0;padding:.2rem .3rem;text-align:center;line-height:1.2}
 
@@ -532,7 +537,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
   <div class="logo">Monoo<span>BD</span></div>
   <div class="meta">
     <a class="btn-gallery" href="/gallery">&#127912; Galerie des rendus</a>
-    <a href="/settings">&#9881; R&eacute;glages</a>
+    <a href="/settings" onclick="openSettings(event)">&#9881; R&eacute;glages</a>
     {{USER}}<a href="/logout">D&eacute;connexion</a>
   </div>
 </header>
@@ -730,6 +735,14 @@ function renderHistory(renders){
       reuse.textContent = '↻ Repasser';
       div.appendChild(reuse);
     }
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'hist-del';
+    del.textContent = '×';
+    del.title = 'Supprimer ce rendu';
+    del.setAttribute('aria-label', 'Supprimer ce rendu');
+    del.onclick = function(e){ e.stopPropagation(); deleteHistRender(r.id, div); };
+    div.appendChild(del);
     div.onclick = function(){ reuseRender(r); };
     histGrid.appendChild(div);
   });
@@ -739,6 +752,17 @@ function markHistSel(id){
   [].forEach.call(histGrid.children, function(el){
     el.classList.toggle('sel', !!id && el.dataset.renderId === id);
   });
+}
+
+async function deleteHistRender(renderId, thumb){
+  var projectId = currentProjectId;
+  if(!projectId || !window.confirm('Supprimer ce rendu ? Le croquis original restera archivé.')) return;
+  var resp = await fetch('/api/projects/' + projectId + '/renders/' + renderId, { method: 'DELETE' })
+    .catch(function(){ return null; });
+  if(!resp || !resp.ok){ window.alert('Erreur lors de la suppression'); return; }
+  thumb.remove();
+  if(!histGrid.children.length) histDiv.classList.remove('show');
+  await loadProjects();
 }
 
 // Reloads the original sketch of a render from the history as the current file
@@ -855,6 +879,32 @@ async function pollReady(){
   }
 }
 
+var defaultBackend = '';
+
+// Fills the engine list and selects "preferred", or else the default engine
+async function loadBackendList(preferred){
+  var bk = await fetch('/api/backends').then(function(r){ return r.json(); }).catch(function(){ return null; });
+  if(!bk || !bk.backends) return;
+  backendSel.innerHTML = '';
+  bk.backends.forEach(function(b){
+    var opt = document.createElement('option');
+    opt.value = b.id; opt.textContent = b.label;
+    backendSel.appendChild(opt);
+  });
+  defaultBackend = bk.default;
+  var wanted = preferred || bk.default;
+  if(bk.backends.some(function(b){ return b.id === wanted; })) backendSel.value = wanted;
+}
+
+async function onSettingsClosed(){
+  var current = backendSel.value;
+  var previousDefault = defaultBackend;
+  await loadBackendList(current);
+  if(defaultBackend !== previousDefault) backendSel.value = defaultBackend;
+  // A render in progress keeps its status message
+  if(st.className.indexOf('loading') < 0) onBackendChange();
+}
+
 // ── Init ─────────────────────────────────────────────────────────────────────────────────────
 
 (async function init(){
@@ -863,17 +913,11 @@ async function pollReady(){
   var info = await fetch('/api/session-info').then(function(r){ return r.json(); }).catch(function(){ return {}; });
   if(info.lastRenderPrompt) renderPrompt.value = info.lastRenderPrompt;
 
-  var bk = await fetch('/api/backends').then(function(r){ return r.json(); }).catch(function(){ return { backends: [] }; });
-  (bk.backends || []).forEach(function(b){
-    var opt = document.createElement('option');
-    opt.value = b.id; opt.textContent = b.label;
-    backendSel.appendChild(opt);
-  });
-  var wanted = info.lastBackend || bk.default;
-  if(wanted && (bk.backends || []).some(function(b){ return b.id === wanted; })) backendSel.value = wanted;
+  await loadBackendList(info.lastBackend);
   pollReady();
 })();
 </script>
+${SETTINGS_OVERLAY}
 </body>
 </html>`;
 
@@ -994,7 +1038,7 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
   <div class="logo">Monoo<span>BD</span></div>
   <div class="meta">
     <a class="btn-back" href="/">&#8592; Nouvel encrage</a>
-    <a href="/settings">&#9881; R&eacute;glages</a>
+    <a href="/settings" onclick="openSettings(event)">&#9881; R&eacute;glages</a>
     {{USER}}<a href="/logout">D&eacute;connexion</a>
   </div>
 </header>
@@ -1339,6 +1383,10 @@ async function deleteRender(projectId, renderId) {
 
 // ── Relaunch ────────────────────────────────────────────────────────────────────────────
 
+function onSettingsClosed() {
+  document.getElementById('relaunchBackend').innerHTML = '';
+}
+
 async function loadBackends() {
   var sel = document.getElementById('relaunchBackend');
   if (sel.options.length) return;
@@ -1427,5 +1475,6 @@ document.addEventListener('keydown', function(e) {
 
 init();
 </script>
+${SETTINGS_OVERLAY}
 </body>
 </html>`;

@@ -1,7 +1,7 @@
 'use strict';
 
 // Inline HTML of the settings page (French UI).
-module.exports = `<!DOCTYPE html>
+const page = `<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -27,6 +27,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .status{margin-top:.875rem;font-size:.875rem;min-height:1.25rem;color:#94a3b8}
 .status.ok{color:#34d399}
 .status.err{color:#f87171}
+.embed header{display:none}
+.embed .container{margin:1rem auto}
 </style>
 </head>
 <body>
@@ -45,6 +47,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
 </div>
 
 <script>
+// Shown inside the overlay of another page: that page provides the header
+if(window.self !== window.top) document.body.classList.add('embed');
 var form = document.getElementById('form');
 var box  = document.getElementById('fields');
 var btn  = document.getElementById('btnSave');
@@ -136,3 +140,25 @@ form.onsubmit = async function(e){
 </script>
 </body>
 </html>`;
+
+// Opens the settings page over the current one, so that its state (sketch,
+// project, result) is kept. The host page defines onSettingsClosed().
+const overlay = `<dialog id="settingsDlg" style="margin:auto;width:min(680px,95vw);height:90vh;padding:0;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:12px">
+  <div style="display:flex;flex-direction:column;height:100%">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:.625rem 1.25rem;background:#1e293b">
+      <strong>R&eacute;glages</strong>
+      <button type="button" onclick="document.getElementById('settingsDlg').close()" style="background:#334155;color:#e2e8f0;border:none;border-radius:6px;padding:.375rem .875rem;cursor:pointer">Fermer</button>
+    </div>
+    <iframe id="settingsFrame" title="R&eacute;glages" style="flex:1;border:0;width:100%"></iframe>
+  </div>
+</dialog>
+<script>
+function openSettings(e){
+  e.preventDefault();
+  document.getElementById('settingsFrame').src = '/settings';
+  document.getElementById('settingsDlg').showModal();
+}
+document.getElementById('settingsDlg').addEventListener('close', function(){ onSettingsClosed(); });
+</script>`;
+
+module.exports = { page, overlay };
