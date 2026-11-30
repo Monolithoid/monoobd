@@ -112,6 +112,12 @@ Creates `/opt/ia/bd/{models,outputs,sessions}` and configures UFW.
 
 3. Click **Deploy**
 
+The default engine and the engine parameters can also be changed on the website
+(`/settings` page). A value saved there overrides the environment variable; an
+empty field falls back to it. They are stored in
+`/opt/ia/bd/projects/_settings/settings.json`. API keys, secrets and API URLs
+can only be set through environment variables.
+
 ### 5. First start
 
 On first start, the `bd-inference` service downloads ~5 GB of models from HuggingFace:

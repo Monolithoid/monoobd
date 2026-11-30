@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev
 
-COPY server.js backends.js ./
+COPY server.js backends.js settings.js settings-page.js ./
 
 # Pre-create the sessions directory with the right owner.
 # When the host volume is mounted, its permissions take precedence;
