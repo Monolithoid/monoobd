@@ -33,7 +33,7 @@ button.active{background:#f97316;color:#fff}
 .status{margin-left:auto;color:#94a3b8}
 .status.err{color:#f87171}
 .hint{padding:.5rem 1.5rem 0;font-size:.75rem;color:#64748b}
-.layout{display:grid;grid-template-columns:150px 1fr 1fr;gap:1.25rem;padding:1rem 1.5rem;align-items:start}
+.layout{display:grid;grid-template-columns:1fr 1fr 150px;gap:1.25rem;padding:1rem 1.5rem;align-items:start}
 h3{font-size:.7rem;font-weight:600;color:#94a3b8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:.5rem}
 #history{display:flex;flex-direction:column;gap:.5rem;max-height:calc(100vh - 200px);overflow-y:auto}
 #history .thumb{position:relative;flex:none}
@@ -48,7 +48,7 @@ canvas{display:block;width:100%;max-width:calc((100vh - 200px) * ${PAGE.width / 
 #history .thumb{cursor:pointer}
 #history .reuse{position:absolute;bottom:0;left:0;right:0;background:rgba(249,115,22,.9);color:#fff;font-size:.65rem;font-weight:600;text-align:center;padding:.15rem;opacity:0;pointer-events:none;border-radius:0 0 6px 6px}
 #history .thumb:hover .reuse{opacity:1}
-@media(max-width:900px){.layout{grid-template-columns:110px 1fr}.layout section:last-child{grid-column:1/-1}}
+@media(max-width:900px){.layout{grid-template-columns:1fr 110px}.layout section:first-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -74,13 +74,13 @@ canvas{display:block;width:100%;max-width:calc((100vh - 200px) * ${PAGE.width / 
   <button class="btn-dl" id="bDownload">&#11015; T&eacute;l&eacute;charger la page (PNG)</button>
   <span class="status" id="st">Chargement&hellip;</span>
 </div>
-<p class="hint">Glisse une image de l&rsquo;historique sur la page ; un clic permet de la repasser. D&eacute;place la vignette ou tire ses poign&eacute;es.
+<p class="hint">Glisse une vignette sur la composition rendu final ; un clic permet de la repasser. D&eacute;place la vignette ou tire ses poign&eacute;es.
 En mode recadrage, fais glisser l&rsquo;image dans sa case et zoome avec la molette.</p>
 
 <div class="layout">
-  <section><h3>Historique</h3><div id="history"></div></section>
-  <section><h3>Composition</h3><canvas id="editor"></canvas></section>
-  <section><h3>Rendu final</h3><canvas id="preview"></canvas></section>
+  <section><h3>Composition via originaux</h3><canvas id="preview"></canvas></section>
+  <section><h3>Composition rendu final</h3><canvas id="editor"></canvas></section>
+  <section><h3>Vignettes</h3><div id="history"></div></section>
 </div>
 
 <script>
@@ -101,20 +101,25 @@ function limit(v, min, max){ return Math.min(max, Math.max(min, v)); }
 
 // ── Images ─────────────────────────────────────────────────────────────────
 
-function image(renderId){
-  var entry = images[renderId];
+// kind: 'result' (the render) or 'original' (the sketch it comes from)
+function image(renderId, kind){
+  kind = kind || 'result';
+  var key = renderId + '/' + kind;
+  var entry = images[key];
   if(entry) return entry;
   var img = new Image();
-  entry = images[renderId] = { img: img, state: 'loading' };
+  entry = images[key] = { img: img, state: 'loading' };
   entry.done = new Promise(function(resolve){
     img.onload  = function(){ entry.state = 'ok'; resolve(); draw(); };
     img.onerror = function(){ entry.state = 'missing'; resolve(); draw(); };
   });
-  img.src = '/api/renders/' + renderId + '/result';
+  img.src = '/api/renders/' + key;
   return entry;
 }
 
-// Position of the whole image behind its panel: it always covers the panel
+// Position of the whole image behind its panel: it always covers the panel.
+// Always computed from the render: the sketch is drawn in the same rectangle, so
+// that both views are framed alike even when an engine changed the proportions.
 function imageRect(p, img){
   var scale = Math.max(p.w / img.naturalWidth, p.h / img.naturalHeight) * p.zoom;
   var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
@@ -133,22 +138,22 @@ function markUsed(){
 
 // ── Drawing (shared by the editor, the preview and the exported file) ──────
 
-function drawPage(ctx, pg){
+function drawPage(ctx, pg, kind){
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, L.width, L.height);
   ctx.imageSmoothingQuality = 'high';
   pg.panels.forEach(function(p){
-    var entry = image(p.renderId);
+    var entry = image(p.renderId), shown = image(p.renderId, kind);
     ctx.save();
     ctx.beginPath(); ctx.rect(p.x, p.y, p.w, p.h); ctx.clip();
-    if(entry.state === 'ok'){
+    if(entry.state === 'ok' && shown.state === 'ok'){
       var r = imageRect(p, entry.img);
-      ctx.drawImage(entry.img, r.x, r.y, r.w, r.h);
+      ctx.drawImage(shown.img, r.x, r.y, r.w, r.h);
     } else {
       ctx.fillStyle = '#cbd5e1'; ctx.fillRect(p.x, p.y, p.w, p.h);
       ctx.fillStyle = '#334155'; ctx.font = '60px sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(entry.state === 'missing' ? 'Image manquante' : 'Chargement…', p.x + p.w / 2, p.y + p.h / 2);
+      ctx.fillText(entry.state === 'missing' || shown.state === 'missing' ? 'Image manquante' : 'Chargement…', p.x + p.w / 2, p.y + p.h / 2);
     }
     if(pg.border){
       ctx.strokeStyle = '#000'; ctx.lineWidth = pg.border * 2;   // half is clipped
@@ -202,7 +207,7 @@ function draw(){
       });
     }
   }
-  drawPage(prepare(preview).ctx, page());
+  drawPage(prepare(preview).ctx, page(), 'original');
 }
 
 function refreshToolbar(){
