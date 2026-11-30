@@ -12,12 +12,13 @@
 //   generate({ image, prompt, negativePrompt, mode, strength }) → base64 PNG
 //
 // A backend is only "configured" when its environment variables
-// are present (API key). The default backend is DEFAULT_BACKEND
-// (or the first configured one).
+// are present (API key). The default backend and the engine
+// parameters come from settings.js (website, then environment).
 // ============================================================
 
 const zlib  = require('zlib');
 const sharp = require('sharp');
+const settings = require('./settings');
 
 const GEN_TIMEOUT = 60 * 60 * 1000;
 
@@ -25,13 +26,9 @@ const INFERENCE_URL = process.env.INFERENCE_URL || 'http://inference:8000';
 
 const OPENAI_API_KEY      = process.env.OPENAI_API_KEY || '';
 const OPENAI_BASE_URL     = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-const OPENAI_IMAGE_MODEL  = process.env.OPENAI_IMAGE_MODEL  || 'gpt-image-1';
-const OPENAI_IMAGE_QUALITY = process.env.OPENAI_IMAGE_QUALITY || 'medium';
 
 const NOVELAI_API_KEY = process.env.NOVELAI_API_KEY || '';
 const NOVELAI_URL     = process.env.NOVELAI_URL   || 'https://image.novelai.net/ai/generate-image';
-const NOVELAI_MODEL   = process.env.NOVELAI_MODEL || 'nai-diffusion-4-5-full';
-const NOVELAI_STEPS   = parseInt(process.env.NOVELAI_STEPS || '28', 10);
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -84,8 +81,8 @@ const local = {
         prompt,
         negative_prompt:    negativePrompt,
         mode,
-        steps:              20,
-        cfg_scale:          7,
+        steps:              settings.get('localSteps'),
+        cfg_scale:          settings.get('localCfgScale'),
         denoising_strength: strength,
       }),
       signal:  AbortSignal.timeout(GEN_TIMEOUT),
@@ -106,7 +103,7 @@ function openaiSize(width, height) {
 
 const openai = {
   id:    'openai',
-  label: `ChatGPT / OpenAI (${OPENAI_IMAGE_MODEL})`,
+  get label() { return `ChatGPT / OpenAI (${settings.get('openaiModel')})`; },
   configured: () => !!OPENAI_API_KEY,
   async ready() { return !!OPENAI_API_KEY; },
   async generate({ image, prompt, negativePrompt, mode }) {
@@ -122,10 +119,10 @@ const openai = {
       + (negativePrompt ? ` Avoid: ${negativePrompt}.` : '');
 
     const fd = new FormData();
-    fd.append('model',   OPENAI_IMAGE_MODEL);
+    fd.append('model',   settings.get('openaiModel'));
     fd.append('prompt',  fullPrompt);
     fd.append('size',    openaiSize(meta.width, meta.height));
-    fd.append('quality', OPENAI_IMAGE_QUALITY);
+    fd.append('quality', settings.get('openaiQuality'));
     fd.append('n',       '1');
     fd.append('image',   new Blob([buf], { type: 'image/png' }), 'sketch.png');
 
@@ -159,7 +156,7 @@ function novelaiDims(width, height) {
 
 const novelai = {
   id:    'novelai',
-  label: `NovelAI (${NOVELAI_MODEL})`,
+  get label() { return `NovelAI (${settings.get('novelaiModel')})`; },
   configured: () => !!NOVELAI_API_KEY,
   async ready() { return !!NOVELAI_API_KEY; },
   async generate({ image, prompt, negativePrompt, strength }) {
@@ -170,17 +167,18 @@ const novelai = {
     const resized = (await sharp(buf).resize(width, height, { fit: 'fill' }).png().toBuffer())
       .toString('base64');
 
-    const isV4  = /diffusion-4/.test(NOVELAI_MODEL);
-    const is45  = /diffusion-4-5/.test(NOVELAI_MODEL);
+    const model = settings.get('novelaiModel');
+    const isV4  = /diffusion-4/.test(model);
+    const is45  = /diffusion-4-5/.test(model);
     const seed  = Math.floor(Math.random() * 4294967295);
     // Parameters matching those sent by novelai.net (params_version 3)
     const parameters = {
       params_version:   3,
       width,
       height,
-      scale:            5,
+      scale:            settings.get('novelaiScale'),
       sampler:          'k_euler_ancestral',
-      steps:            NOVELAI_STEPS,
+      steps:            settings.get('novelaiSteps'),
       n_samples:        1,
       seed,
       ucPreset:         0,
@@ -232,7 +230,7 @@ const novelai = {
         Origin:         'https://novelai.net',
         Referer:        'https://novelai.net/',
       },
-      body: JSON.stringify({ input: prompt, model: NOVELAI_MODEL, action: 'img2img', parameters }),
+      body: JSON.stringify({ input: prompt, model, action: 'img2img', parameters }),
       signal: AbortSignal.timeout(GEN_TIMEOUT),
     });
     if (!r.ok) throw await httpError('novelai', r);
@@ -254,7 +252,7 @@ function available() {
 }
 
 function defaultBackendId() {
-  const wanted = (process.env.DEFAULT_BACKEND || '').trim().toLowerCase();
+  const wanted = settings.get('defaultBackend');
   const list   = available();
   if (list.some(b => b.id === wanted)) return wanted;
   return list.length ? list[0].id : 'local';

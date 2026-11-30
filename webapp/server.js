@@ -11,6 +11,8 @@ const fs        = require('fs');
 const path      = require('path');
 const crypto    = require('crypto');
 const backends  = require('./backends');
+const settings  = require('./settings');
+const SETTINGS_HTML = require('./settings-page');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -126,6 +128,23 @@ app.get('/', auth, (req, res) =>
 
 app.get('/gallery', auth, (req, res) =>
   res.send(GALLERY_HTML.replace('{{USER}}', req.user.name)));
+
+app.get('/settings', auth, (_req, res) => res.send(SETTINGS_HTML));
+
+// ── API: engine settings ───────────────────────────────────────────────────────────────
+
+app.get('/api/settings', auth, (_req, res) => {
+  res.json({ fields: settings.describe() });
+});
+
+app.put('/api/settings', auth, (req, res) => {
+  // JSON only: a cross-site HTML form cannot send this content type.
+  if (!req.is('application/json')) return res.status(415).json({ error: 'JSON attendu' });
+  try {
+    settings.save(req.body);
+    res.json({ fields: settings.describe() });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
 
 // ── API: server status ─────────────────────────────────────────────────────────────────
 
@@ -335,7 +354,6 @@ const STYLES = {
               + 'intricate details, professional comic art, ligne claire',
       negative: 'monochrome, greyscale, sketch, unfinished, flat color, blurry, lowres, '
               + 'jpeg artifacts, watermark, signature, text, simple background',
-      strength: 0.6,
     },
   },
 };
@@ -345,8 +363,12 @@ function styleFor(mode, backendId) {
   const base = STYLES[mode];
   if (!base) throw new Error(`mode invalide : ${mode}`);
   const style = { ...base, ...(base[backendId] || {}) };
-  const envStrength = parseFloat(process.env[`${backendId.toUpperCase()}_STRENGTH`] || '');
-  if (!Number.isNaN(envStrength)) style.strength = envStrength;
+  if (backendId === 'novelai') {
+    style.strength = settings.get(mode === 'encrage' ? 'novelaiStrengthInk' : 'novelaiStrengthColor');
+  } else {
+    const envStrength = parseFloat(process.env[`${backendId.toUpperCase()}_STRENGTH`] || '');
+    if (!Number.isNaN(envStrength)) style.strength = envStrength;
+  }
   return style;
 }
 
@@ -510,6 +532,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
   <div class="logo">Monoo<span>BD</span></div>
   <div class="meta">
     <a class="btn-gallery" href="/gallery">&#127912; Galerie des rendus</a>
+    <a href="/settings">&#9881; R&eacute;glages</a>
     {{USER}}<a href="/logout">D&eacute;connexion</a>
   </div>
 </header>
@@ -971,6 +994,7 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
   <div class="logo">Monoo<span>BD</span></div>
   <div class="meta">
     <a class="btn-back" href="/">&#8592; Nouvel encrage</a>
+    <a href="/settings">&#9881; R&eacute;glages</a>
     {{USER}}<a href="/logout">D&eacute;connexion</a>
   </div>
 </header>

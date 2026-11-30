@@ -17,6 +17,8 @@ ia-bd/
 ├── webapp/             # Node.js/Express web interface
 │   ├── server.js       # Endpoints /api/encrage, /api/colorisation, /api/status, /api/backends
 │   ├── backends.js     # AI engines: local, openai, novelai
+│   ├── settings.js     # Engine settings: website value > env variable > default
+│   ├── settings-page.js # /settings page
 │   ├── package.json
 │   └── Dockerfile      # node:alpine
 ├── docker-compose.yml  # Full stack (inference + webapp)
