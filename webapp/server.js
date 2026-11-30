@@ -510,6 +510,9 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .panel-title{padding:.5rem 1rem;font-size:.75rem;font-weight:600;color:#94a3b8;
   background:#0f172a;text-transform:uppercase;letter-spacing:.5px}
 .panel img{width:100%;display:block;min-height:200px;background:#334155}
+.panel-title.with-action{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+.btn-dl{background:#16a34a;color:#fff;padding:.3rem .75rem;border-radius:6px;text-decoration:none;text-transform:none;letter-spacing:0}
+.btn-dl:hover{background:#15803d}
 
 /* History */
 .history{margin-top:1.75rem;display:none}
@@ -613,14 +616,17 @@ button:disabled{opacity:.4;cursor:not-allowed}
       <img id="imgOrig" alt="Original">
     </div>
     <div class="panel">
-      <div class="panel-title" id="resTitle">R&eacute;sultat</div>
+      <div class="panel-title with-action">
+        <span id="resTitle">R&eacute;sultat</span>
+        <a class="btn-dl" id="btnDl">&#11015; T&eacute;l&eacute;charger</a>
+      </div>
       <img id="imgRes" alt="R&eacute;sultat">
     </div>
   </div>
 
   <!-- Project render history -->
   <div class="history" id="history">
-    <h3>Historique du projet <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#64748b">&mdash; clique sur un rendu pour repasser son croquis</span></h3>
+    <h3>Historique du projet <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#64748b">&mdash; clique sur un rendu pour le r&eacute;afficher, le t&eacute;l&eacute;charger ou repasser son croquis</span></h3>
     <div class="history-grid" id="histGrid"></div>
   </div>
 
@@ -640,6 +646,8 @@ var imgRes   = document.getElementById('imgRes');
 var fname    = document.getElementById('fname');
 var dzThumb  = document.getElementById('dzThumb');
 var resTitle = document.getElementById('resTitle');
+var btnDl    = document.getElementById('btnDl');
+var shownRenderId = null;
 var projSel  = document.getElementById('projSel');
 var projPromptSection = document.getElementById('projPromptSection');
 var projPrompt = document.getElementById('projPrompt');
@@ -678,6 +686,16 @@ function pick(f, label){
 function setStatus(msg, cls){
   st.className = 'status ' + (cls || '');
   st.innerHTML = (cls === 'loading' ? '<span class="spin"></span>' : '') + msg;
+}
+
+// Shows a result next to its sketch, with its download link
+function showResult(type, src, date){
+  resTitle.textContent = type === 'encrage' ? 'Encrage ligne claire' : 'Colorisation';
+  imgRes.src = src;
+  btnDl.href = src;
+  var stamp = (date || new Date()).toISOString().slice(0, 19).replace(/[T:]/g, '-');
+  btnDl.download = 'monoobd-' + type + '-' + stamp + '.png';
+  pv.classList.add('show');
 }
 
 // ── Projects ──────────────────────────────────────────────────────────────────────────────
@@ -732,7 +750,7 @@ function renderHistory(renders){
     if(r.hasFiles){
       var reuse = document.createElement('div');
       reuse.className = 'hist-reuse';
-      reuse.textContent = '↻ Repasser';
+      reuse.textContent = 'Afficher';
       div.appendChild(reuse);
     }
     var del = document.createElement('button');
@@ -761,11 +779,13 @@ async function deleteHistRender(renderId, thumb){
     .catch(function(){ return null; });
   if(!resp || !resp.ok){ window.alert('Erreur lors de la suppression'); return; }
   thumb.remove();
+  // Its result file no longer exists: do not keep offering it
+  if(shownRenderId === renderId){ shownRenderId = null; pv.classList.remove('show'); }
   if(!histGrid.children.length) histDiv.classList.remove('show');
   await loadProjects();
 }
 
-// Reloads the original sketch of a render from the history as the current file
+// Displays a render from the history and reloads its sketch as the current file
 async function reuseRender(r){
   renderPrompt.value = r.renderPrompt || '';
   if(!r.hasFiles){
@@ -780,8 +800,11 @@ async function reuseRender(r){
     var d = r.timestamp ? new Date(r.timestamp).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
     pick(f, 'Croquis de l\u2019historique (' + r.type + (d ? ', ' + d : '') + ')');
     markHistSel(r.id);
-    setStatus('Croquis rechargé — choisis Encrer ou Coloriser pour le repasser.', 'ok');
-    dz.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    imgOrig.src = '/api/renders/' + r.id + '/original';
+    showResult(r.type, '/api/renders/' + r.id + '/result', r.timestamp ? new Date(r.timestamp) : null);
+    shownRenderId = r.id;
+    setStatus('Rendu réaffiché — télécharge-le, ou choisis Encrer ou Coloriser pour repasser son croquis.', 'ok');
+    pv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch(e) {
     setStatus('Erreur : ' + e.message, 'err');
   }
@@ -826,10 +849,11 @@ async function deleteProject(){
 
 async function run(action){
   if(!file) return;
+  var sentSrc = '';
   var r = new FileReader();
-  r.onload = function(e){ imgOrig.src = e.target.result; };
+  r.onload = function(e){ sentSrc = imgOrig.src = e.target.result; };
   r.readAsDataURL(file);
-  resTitle.textContent = action === 'encrage' ? 'Encrage ligne claire' : 'Colorisation';
+  shownRenderId = null;
   bInk.disabled = true; bCol.disabled = true;
   pv.classList.remove('show');
   setStatus(backendSel.value === 'local'
@@ -844,8 +868,10 @@ async function run(action){
     var resp = await fetch('/api/' + action, { method: 'POST', body: fd });
     var data = await resp.json();
     if(data.error) throw new Error(data.error);
-    imgRes.src = 'data:image/png;base64,' + data.image;
-    pv.classList.add('show');
+    // The history may have been browsed during the generation
+    imgOrig.src = sentSrc;
+    showResult(action, 'data:image/png;base64,' + data.image);
+    shownRenderId = null;
     setStatus('Terminé ✓', 'ok');
     if(currentProjectId){
       var proj = await fetch('/api/projects/' + currentProjectId).then(function(r){ return r.json(); }).catch(function(){ return null; });
