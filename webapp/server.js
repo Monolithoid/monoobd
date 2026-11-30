@@ -12,7 +12,7 @@ const path      = require('path');
 const crypto    = require('crypto');
 const backends  = require('./backends');
 const settings  = require('./settings');
-const SETTINGS_HTML = require('./settings-page');
+const { page: SETTINGS_HTML, overlay: SETTINGS_OVERLAY } = require('./settings-page');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -141,7 +141,9 @@ app.put('/api/settings', auth, (req, res) => {
   // JSON only: a cross-site HTML form cannot send this content type.
   if (!req.is('application/json')) return res.status(415).json({ error: 'JSON attendu' });
   try {
+    const before = settings.get('defaultBackend');
     settings.save(req.body);
+    if (settings.get('defaultBackend') !== before) req.session.lastBackend = '';
     res.json({ fields: settings.describe() });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -532,7 +534,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
   <div class="logo">Monoo<span>BD</span></div>
   <div class="meta">
     <a class="btn-gallery" href="/gallery">&#127912; Galerie des rendus</a>
-    <a href="/settings">&#9881; R&eacute;glages</a>
+    <a href="/settings" onclick="openSettings(event)">&#9881; R&eacute;glages</a>
     {{USER}}<a href="/logout">D&eacute;connexion</a>
   </div>
 </header>
@@ -855,6 +857,32 @@ async function pollReady(){
   }
 }
 
+var defaultBackend = '';
+
+// Fills the engine list and selects "preferred", or else the default engine
+async function loadBackendList(preferred){
+  var bk = await fetch('/api/backends').then(function(r){ return r.json(); }).catch(function(){ return null; });
+  if(!bk || !bk.backends) return;
+  backendSel.innerHTML = '';
+  bk.backends.forEach(function(b){
+    var opt = document.createElement('option');
+    opt.value = b.id; opt.textContent = b.label;
+    backendSel.appendChild(opt);
+  });
+  defaultBackend = bk.default;
+  var wanted = preferred || bk.default;
+  if(bk.backends.some(function(b){ return b.id === wanted; })) backendSel.value = wanted;
+}
+
+async function onSettingsClosed(){
+  var current = backendSel.value;
+  var previousDefault = defaultBackend;
+  await loadBackendList(current);
+  if(defaultBackend !== previousDefault) backendSel.value = defaultBackend;
+  // A render in progress keeps its status message
+  if(st.className.indexOf('loading') < 0) onBackendChange();
+}
+
 // ── Init ─────────────────────────────────────────────────────────────────────────────────────
 
 (async function init(){
@@ -863,17 +891,11 @@ async function pollReady(){
   var info = await fetch('/api/session-info').then(function(r){ return r.json(); }).catch(function(){ return {}; });
   if(info.lastRenderPrompt) renderPrompt.value = info.lastRenderPrompt;
 
-  var bk = await fetch('/api/backends').then(function(r){ return r.json(); }).catch(function(){ return { backends: [] }; });
-  (bk.backends || []).forEach(function(b){
-    var opt = document.createElement('option');
-    opt.value = b.id; opt.textContent = b.label;
-    backendSel.appendChild(opt);
-  });
-  var wanted = info.lastBackend || bk.default;
-  if(wanted && (bk.backends || []).some(function(b){ return b.id === wanted; })) backendSel.value = wanted;
+  await loadBackendList(info.lastBackend);
   pollReady();
 })();
 </script>
+${SETTINGS_OVERLAY}
 </body>
 </html>`;
 
@@ -994,7 +1016,7 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
   <div class="logo">Monoo<span>BD</span></div>
   <div class="meta">
     <a class="btn-back" href="/">&#8592; Nouvel encrage</a>
-    <a href="/settings">&#9881; R&eacute;glages</a>
+    <a href="/settings" onclick="openSettings(event)">&#9881; R&eacute;glages</a>
     {{USER}}<a href="/logout">D&eacute;connexion</a>
   </div>
 </header>
@@ -1339,6 +1361,10 @@ async function deleteRender(projectId, renderId) {
 
 // ── Relaunch ────────────────────────────────────────────────────────────────────────────
 
+function onSettingsClosed() {
+  document.getElementById('relaunchBackend').innerHTML = '';
+}
+
 async function loadBackends() {
   var sel = document.getElementById('relaunchBackend');
   if (sel.options.length) return;
@@ -1427,5 +1453,6 @@ document.addEventListener('keydown', function(e) {
 
 init();
 </script>
+${SETTINGS_OVERLAY}
 </body>
 </html>`;
