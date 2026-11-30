@@ -488,7 +488,6 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
 .btn-gallery:hover{background:#6d28d9}
 .container{max-width:1100px;margin:2rem auto;padding:0 1.25rem}
 .container.wide{max-width:1600px}
-.container.wide #projPromptSection{display:none!important}   /* only used by renders */
 .tabs{display:flex;gap:.25rem;border-bottom:2px solid #334155;margin-bottom:1.25rem}
 .tabs button{background:none;color:#94a3b8;border-radius:8px 8px 0 0;padding:.625rem 1.25rem;margin-bottom:-2px;border-bottom:2px solid transparent}
 .tabs button.active{background:#1e293b;color:#e2e8f0;border-bottom-color:#f97316}
@@ -504,6 +503,13 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
 .btn-new:hover{background:#15803d}
 .btn-del{background:#7f1d1d;color:#fca5a5;padding:.5rem 1rem;border:none;border-radius:8px;font-size:.8rem;cursor:pointer;font-weight:600}
 .btn-del:hover{background:#991b1b}
+.btn-manage{display:none;background:#334155;color:#e2e8f0;padding:.5rem 1rem;border:none;border-radius:8px;font-size:.8rem;cursor:pointer;font-weight:600}
+.btn-manage:hover{background:#475569}
+.project-bar.selected .btn-manage{display:inline-block}
+/* Once a project is chosen: only its name, which is also the way to change it */
+.project-bar.compact{background:none;border:none;padding:0}
+.project-bar.compact h2,.project-bar.compact .btn-new,.project-bar.compact .btn-del,.project-bar.compact #projPromptSection{display:none!important}
+.project-bar.compact select{flex:0 1 auto;font-size:1.1rem;font-weight:700}
 .prompt-field{margin-top:.75rem}
 .prompt-field label{display:block;font-size:.75rem;color:#94a3b8;margin-bottom:.3rem;font-weight:600}
 .prompt-field textarea{width:100%;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:.5rem .75rem;font-size:.85rem;resize:vertical;min-height:60px;font-family:inherit}
@@ -593,13 +599,14 @@ button:disabled{opacity:.4;cursor:not-allowed}
 <div class="container">
 
   <!-- Projects -->
-  <div class="project-bar">
+  <div class="project-bar" id="projBar">
     <h2>Projet</h2>
     <div class="project-row">
       <select id="projSel" onchange="onProjectChange()">
         <option value="">-- Aucun projet --</option>
       </select>
       <button class="btn-new" onclick="openNewProject()">+ Nouveau</button>
+      <button type="button" class="btn-manage" id="btnManage" onclick="toggleProjectBar()"></button>
       <button class="btn-del" id="btnDelProj" style="display:none" onclick="deleteProject()">Supprimer</button>
     </div>
     <div id="projPromptSection" style="display:none">
@@ -722,6 +729,9 @@ var pageFrame  = document.getElementById('pageFrame');
 var tabRender  = document.getElementById('tabRender');
 var tabPage    = document.getElementById('tabPage');
 var framedProjectId = null;
+var projBar    = document.getElementById('projBar');
+var btnManage  = document.getElementById('btnManage');
+var manageProject = false;
 
 // Drag & drop
 dz.onclick = function(){ fi.click(); };
@@ -770,15 +780,37 @@ async function loadProjects(){
   list.forEach(function(p){
     var opt = document.createElement('option');
     opt.value = p.id;
-    opt.textContent = p.name + ' (' + p.renderCount + ' rendu' + (p.renderCount !== 1 ? 's' : '') + ')';
+    opt.dataset.name  = p.name;
+    opt.dataset.label = p.name + ' (' + p.renderCount + ' rendu' + (p.renderCount !== 1 ? 's' : '') + ')';
+    opt.textContent = opt.dataset.label;
     projSel.appendChild(opt);
   });
   if(prev) projSel.value = prev;
+  refreshProjectBar();
   return list;
+}
+
+// Shows the whole project panel, or only the name of the chosen project
+function refreshProjectBar(){
+  var chosen = !!currentProjectId;
+  var compact = chosen && !manageProject;
+  projBar.classList.toggle('selected', chosen);
+  projBar.classList.toggle('compact', compact);
+  btnManage.textContent = compact ? 'Modifier' : 'Réduire';
+  [].forEach.call(projSel.options, function(o){
+    if(o.dataset.name) o.textContent = compact && o.selected ? o.dataset.name : o.dataset.label;
+  });
+}
+
+function toggleProjectBar(){
+  manageProject = !manageProject;
+  refreshProjectBar();
 }
 
 async function onProjectChange(){
   currentProjectId = projSel.value || null;
+  manageProject = false;
+  refreshProjectBar();
   btnDelProj.style.display = currentProjectId ? '' : 'none';
   tabPage.disabled = !currentProjectId;
   tabPage.title = currentProjectId ? '' : 'Choisis d\u2019abord un projet';
@@ -914,7 +946,7 @@ async function openNewProject(){
 
 async function deleteProject(){
   if(!currentProjectId) return;
-  var name = projSel.options[projSel.selectedIndex].text;
+  var name = projSel.options[projSel.selectedIndex].dataset.name;
   if(!window.confirm('Supprimer « ' + name + ' » et tous ses rendus ?')) return;
   await fetch('/api/projects/' + currentProjectId, { method: 'DELETE' });
   currentProjectId = null;
@@ -1001,6 +1033,7 @@ async function run(action){
       if(proj) renderHistory(proj.renders || []);
       await loadProjects();
       projSel.value = currentProjectId;
+      refreshProjectBar();
     }
   } catch(e) {
     setStatus('Erreur : ' + e.message, 'err');
