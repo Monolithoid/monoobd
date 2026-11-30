@@ -543,8 +543,6 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .btn-ink:hover:not(:disabled){background:#2563eb}
 .btn-col{background:#c2410c;color:#fff}
 .btn-col:hover:not(:disabled){background:#ea580c}
-.warn-no-project{background:#451a03;border:1px solid #92400e;color:#fcd34d;border-radius:8px;padding:.5rem .875rem;font-size:.78rem;margin-top:.75rem;display:none}
-.warn-no-project.show{display:block}
 .status{text-align:center;margin-top:1rem;font-size:.875rem;min-height:1.25rem;color:#94a3b8}
 .status.loading{color:#fb923c}
 .status.ok{color:#34d399}
@@ -622,18 +620,14 @@ button:disabled{opacity:.4;cursor:not-allowed}
     </div>
   </div>
 
+  <!-- Hidden until a project is chosen: without one, nothing would be saved -->
+  <div id="workspace" hidden>
   <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tabRender" class="active" onclick="showView('render')">&#9998; R&eacute;aliser un rendu</button>
-    <button type="button" role="tab" id="tabPage" disabled title="Choisis d&rsquo;abord un projet" onclick="showView('page')">&#9638; Planche BD</button>
+    <button type="button" role="tab" id="tabPage" onclick="showView('page')">&#9638; Planche BD</button>
   </div>
 
   <div id="viewRender">
-  <!-- Warning when no project is selected -->
-  <div class="warn-no-project" id="warnNoProj">
-    &#9888; Aucun projet s&eacute;lectionn&eacute; &mdash; ce rendu ne sera <strong>pas sauvegard&eacute;</strong> dans la galerie.
-    <a href="#" onclick="openNewProject();return false;" style="color:#fb923c;margin-left:.5rem">Cr&eacute;er un projet</a>
-  </div>
-
   <!-- Upload -->
   <div class="drop-zone" id="dz">
     <input type="file" id="fi" accept="image/png,image/jpeg,image/webp">
@@ -693,6 +687,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
   <div id="viewPage" hidden>
     <iframe id="pageFrame" title="Planche BD"></iframe>
   </div>
+  </div>
 
 </div>
 
@@ -718,7 +713,7 @@ var projPrompt = document.getElementById('projPrompt');
 var renderPrompt = document.getElementById('renderPrompt');
 var btnDelProj = document.getElementById('btnDelProj');
 var savedFlash   = document.getElementById('savedFlash');
-var warnNoProj   = document.getElementById('warnNoProj');
+var workspace    = document.getElementById('workspace');
 var histDiv  = document.getElementById('history');
 var histGrid = document.getElementById('histGrid');
 var backendSel = document.getElementById('backendSel');
@@ -812,11 +807,9 @@ async function onProjectChange(){
   manageProject = false;
   refreshProjectBar();
   btnDelProj.style.display = currentProjectId ? '' : 'none';
-  tabPage.disabled = !currentProjectId;
-  tabPage.title = currentProjectId ? '' : 'Choisis d\u2019abord un projet';
   if(!currentProjectId) await showView('render');
   else if(!viewPage.hidden) await showView('page');
-  warnNoProj.classList.toggle('show', !currentProjectId);
+  workspace.hidden = !currentProjectId;
   if(!currentProjectId){
     projPromptSection.style.display = 'none';
     histDiv.classList.remove('show');
@@ -1091,7 +1084,6 @@ async function onSettingsClosed(){
 
 (async function init(){
   await loadProjects();
-  warnNoProj.classList.toggle('show', !currentProjectId);
   var info = await fetch('/api/session-info').then(function(r){ return r.json(); }).catch(function(){ return {}; });
   if(info.lastRenderPrompt) renderPrompt.value = info.lastRenderPrompt;
 
