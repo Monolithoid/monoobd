@@ -19,6 +19,8 @@ ia-bd/
 │   ├── backends.js     # AI engines: local, openai, novelai
 │   ├── settings.js     # Engine settings: website value > env variable > default
 │   ├── settings-page.js # /settings page
+│   ├── comic-pages.js  # Comic page layouts: validation and storage
+│   ├── comic-page-view.js # /projects/:id/page editor and PNG export
 │   ├── package.json
 │   └── Dockerfile      # node:alpine
 ├── docker-compose.yml  # Full stack (inference + webapp)
