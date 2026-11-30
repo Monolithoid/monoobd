@@ -12,6 +12,8 @@ const path      = require('path');
 const crypto    = require('crypto');
 const backends  = require('./backends');
 const settings  = require('./settings');
+const comicPages = require('./comic-pages');
+const COMIC_PAGE_HTML = require('./comic-page-view');
 const { page: SETTINGS_HTML, overlay: SETTINGS_OVERLAY } = require('./settings-page');
 
 const app = express();
@@ -32,6 +34,9 @@ const RENDERS_DIR   = '/data/renders';
 
 if (!fs.existsSync(PROJECTS_DIR)) fs.mkdirSync(PROJECTS_DIR, { recursive: true });
 if (!fs.existsSync(RENDERS_DIR))  fs.mkdirSync(RENDERS_DIR,  { recursive: true });
+
+// Sub-directory: the project listing only reads the *.json files at the top level
+const layouts = comicPages.store(path.join(PROJECTS_DIR, '_pages'));
 
 // ── Project helpers ────────────────────────────────────────────────────────────────────────
 
@@ -200,7 +205,11 @@ app.post('/api/projects', auth, (req, res) => {
 app.get('/api/projects/:id', auth, (req, res) => {
   const project = loadProject(req.params.id);
   if (!project) return res.status(404).json({ error: 'Projet introuvable' });
-  res.json(project);
+  try {
+    // Computed on each read, never saved in the project file
+    const used = layouts.usedRenderIds(project.id);
+    res.json({ ...project, renders: (project.renders || []).map(r => ({ ...r, used: used.has(r.id) })) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.patch('/api/projects/:id', auth, (req, res) => {
@@ -217,7 +226,30 @@ app.delete('/api/projects/:id', auth, (req, res) => {
   const file = path.join(PROJECTS_DIR, `${req.params.id}.json`);
   if (!fs.existsSync(file)) return res.status(404).json({ error: 'Projet introuvable' });
   fs.unlinkSync(file);
+  layouts.remove(req.params.id);
   res.json({ ok: true });
+});
+
+// ── Comic pages ────────────────────────────────────────────────────────────────────────
+
+app.get('/projects/:id/page', auth, (req, res) => {
+  if (!loadProject(req.params.id)) return res.redirect('/');
+  res.send(COMIC_PAGE_HTML);
+});
+
+app.get('/api/projects/:id/pages', auth, (req, res) => {
+  if (!loadProject(req.params.id)) return res.status(404).json({ error: 'Projet introuvable' });
+  try {
+    res.json({ pages: layouts.load(req.params.id) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put('/api/projects/:id/pages', auth, (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'JSON attendu' });
+  if (!loadProject(req.params.id)) return res.status(404).json({ error: 'Projet introuvable' });
+  try {
+    res.json({ pages: layouts.save(req.params.id, req.body.pages) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
 // ── API: render management ─────────────────────────────────────────────────────────────
@@ -254,6 +286,11 @@ app.delete('/api/projects/:pid/renders/:rid', auth, (req, res) => {
   if (!project) return res.status(404).json({ error: 'Projet introuvable' });
   const idx = (project.renders || []).findIndex(r => r.id === req.params.rid);
   if (idx === -1) return res.status(404).json({ error: 'Rendu introuvable' });
+  try {
+    if (layouts.usedRenderIds(project.id).has(req.params.rid)) {
+      return res.status(409).json({ error: 'Rendu utilisé dans la planche BD : retire-le d\u2019abord de la page' });
+    }
+  } catch (e) { return res.status(500).json({ error: e.message }); }
   project.renders.splice(idx, 1);
   saveProject(project);
   // original.png is kept as archive; only delete result.png to free space
@@ -450,6 +487,12 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
 .btn-gallery{background:#7c3aed;color:#fff;padding:.375rem .875rem;border-radius:6px;font-size:.78rem;font-weight:600;text-decoration:none}
 .btn-gallery:hover{background:#6d28d9}
 .container{max-width:1100px;margin:2rem auto;padding:0 1.25rem}
+.container.wide{max-width:1600px}
+.container.wide #projPromptSection{display:none!important}   /* only used by renders */
+.tabs{display:flex;gap:.25rem;border-bottom:2px solid #334155;margin-bottom:1.25rem}
+.tabs button{background:none;color:#94a3b8;border-radius:8px 8px 0 0;padding:.625rem 1.25rem;margin-bottom:-2px;border-bottom:2px solid transparent}
+.tabs button.active{background:#1e293b;color:#e2e8f0;border-bottom-color:#f97316}
+#pageFrame{display:block;width:100%;height:max(600px,calc(100vh - 5rem));border:1px solid #334155;border-radius:12px}
 
 /* Projects */
 .project-bar{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.25rem}
@@ -529,6 +572,9 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .hist-del{position:absolute;top:0;right:0;z-index:1;width:22px;height:22px;padding:0;border-radius:0 0 0 6px;
   background:rgba(127,29,29,.9);color:#fff;font-size:.9rem;line-height:1}
 .hist-del:hover{background:#b91c1c}
+.hist-pin{position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:1;font-size:1rem;line-height:1.2;
+  background:rgba(15,23,42,.85);border-radius:0 0 8px 8px;padding:0 .3rem}
+.hist-thumb:hover .hist-pin{opacity:0}
 .hist-label{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.65);
   font-size:.6rem;color:#e2e8f0;padding:.2rem .3rem;text-align:center;line-height:1.2}
 
@@ -569,6 +615,12 @@ button:disabled{opacity:.4;cursor:not-allowed}
     </div>
   </div>
 
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tabRender" class="active" onclick="showView('render')">&#9998; R&eacute;aliser un rendu</button>
+    <button type="button" role="tab" id="tabPage" disabled title="Choisis d&rsquo;abord un projet" onclick="showView('page')">&#9638; Planche BD</button>
+  </div>
+
+  <div id="viewRender">
   <!-- Warning when no project is selected -->
   <div class="warn-no-project" id="warnNoProj">
     &#9888; Aucun projet s&eacute;lectionn&eacute; &mdash; ce rendu ne sera <strong>pas sauvegard&eacute;</strong> dans la galerie.
@@ -629,6 +681,11 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <h3>Historique du projet <span style="text-transform:none;letter-spacing:0;font-weight:400;color:#64748b">&mdash; clique sur un rendu pour le r&eacute;afficher, le t&eacute;l&eacute;charger ou repasser son croquis</span></h3>
     <div class="history-grid" id="histGrid"></div>
   </div>
+  </div>
+
+  <div id="viewPage" hidden>
+    <iframe id="pageFrame" title="Planche BD"></iframe>
+  </div>
 
 </div>
 
@@ -659,6 +716,12 @@ var histDiv  = document.getElementById('history');
 var histGrid = document.getElementById('histGrid');
 var backendSel = document.getElementById('backendSel');
 var readyTimer = null;
+var viewRender = document.getElementById('viewRender');
+var viewPage   = document.getElementById('viewPage');
+var pageFrame  = document.getElementById('pageFrame');
+var tabRender  = document.getElementById('tabRender');
+var tabPage    = document.getElementById('tabPage');
+var framedProjectId = null;
 
 // Drag & drop
 dz.onclick = function(){ fi.click(); };
@@ -717,6 +780,10 @@ async function loadProjects(){
 async function onProjectChange(){
   currentProjectId = projSel.value || null;
   btnDelProj.style.display = currentProjectId ? '' : 'none';
+  tabPage.disabled = !currentProjectId;
+  tabPage.title = currentProjectId ? '' : 'Choisis d\u2019abord un projet';
+  if(!currentProjectId) await showView('render');
+  else if(!viewPage.hidden) await showView('page');
   warnNoProj.classList.toggle('show', !currentProjectId);
   if(!currentProjectId){
     projPromptSection.style.display = 'none';
@@ -753,6 +820,13 @@ function renderHistory(renders){
       reuse.textContent = 'Afficher';
       div.appendChild(reuse);
     }
+    if(r.used){
+      var pin = document.createElement('div');
+      pin.className = 'hist-pin';
+      pin.textContent = '\ud83d\udccc';
+      div.appendChild(pin);
+      div.title = 'Utilisé dans la planche BD' + (r.renderPrompt ? ' — ' + r.renderPrompt : '');
+    }
     var del = document.createElement('button');
     del.type = 'button';
     del.className = 'hist-del';
@@ -760,7 +834,7 @@ function renderHistory(renders){
     del.title = 'Supprimer ce rendu';
     del.setAttribute('aria-label', 'Supprimer ce rendu');
     del.onclick = function(e){ e.stopPropagation(); deleteHistRender(r.id, div); };
-    div.appendChild(del);
+    if(!r.used) div.appendChild(del);
     div.onclick = function(){ reuseRender(r); };
     histGrid.appendChild(div);
   });
@@ -777,7 +851,11 @@ async function deleteHistRender(renderId, thumb){
   if(!projectId || !window.confirm('Supprimer ce rendu ? Le croquis original restera archivé.')) return;
   var resp = await fetch('/api/projects/' + projectId + '/renders/' + renderId, { method: 'DELETE' })
     .catch(function(){ return null; });
-  if(!resp || !resp.ok){ window.alert('Erreur lors de la suppression'); return; }
+  if(!resp || !resp.ok){
+    var info = resp ? await resp.json().catch(function(){ return {}; }) : {};
+    window.alert(info.error || 'Erreur lors de la suppression');
+    return;
+  }
   thumb.remove();
   // Its result file no longer exists: do not keep offering it
   if(shownRenderId === renderId){ shownRenderId = null; pv.classList.remove('show'); }
@@ -843,6 +921,51 @@ async function deleteProject(){
   projSel.value = '';
   await loadProjects();
   await onProjectChange();
+}
+
+async function refreshHistory(){
+  var id = currentProjectId;
+  if(!id) return;
+  var proj = await fetch('/api/projects/' + id).then(function(r){ return r.json(); }).catch(function(){ return null; });
+  if(!proj || !proj.renders || id !== currentProjectId) return;
+  var sel = histGrid.querySelector('.sel');
+  renderHistory(proj.renders);
+  if(sel) markHistSel(sel.dataset.renderId);
+}
+// Pins follow the changes made on a comic page opened in another tab
+window.addEventListener('focus', refreshHistory);
+
+// ── Views ──────────────────────────────────────────────────────────────────────────────────
+
+// Switches between the render view and the comic page, both kept in memory
+async function showView(view){
+  var isPage = view === 'page' && !!currentProjectId;
+  var frame = pageFrame.contentWindow;
+  // Save the layout before leaving it or loading another project
+  if(framedProjectId && frame.flush) await frame.flush();
+  viewPage.hidden = !isPage;
+  viewRender.hidden = isPage;
+  tabPage.classList.toggle('active', isPage);
+  tabRender.classList.toggle('active', !isPage);
+  document.querySelector('.container').classList.toggle('wide', isPage);
+  if(!isPage) return refreshHistory();
+  document.querySelector('.tabs').scrollIntoView();
+  if(framedProjectId !== currentProjectId){
+    framedProjectId = currentProjectId;
+    pageFrame.src = '/projects/' + currentProjectId + '/page';
+  } else if(frame.refresh) {
+    frame.refresh();
+  }
+}
+
+// Called by the comic page: same as clicking the render in the history
+async function reuseFromPage(renderId){
+  await showView('render');
+  var proj = await fetch('/api/projects/' + currentProjectId).then(function(r){ return r.json(); }).catch(function(){ return null; });
+  var render = proj && (proj.renders || []).find(function(r){ return r.id === renderId; });
+  if(!render){ setStatus('Erreur : rendu introuvable', 'err'); return; }
+  renderHistory(proj.renders);
+  await reuseRender(render);
 }
 
 // ── Render ──────────────────────────────────────────────────────────────────────────────────
@@ -941,6 +1064,17 @@ async function onSettingsClosed(){
 
   await loadBackendList(info.lastBackend);
   pollReady();
+
+  // Links from the gallery and from a comic page opened on its own
+  var params = new URLSearchParams(location.search);
+  var wantedProject = params.get('projet');
+  if(!wantedProject) return;
+  projSel.value = wantedProject;
+  if(projSel.value !== wantedProject) return;
+  history.replaceState(null, '', '/');
+  await onProjectChange();
+  if(params.get('rendu')) await reuseFromPage(params.get('rendu'));
+  else if(params.get('vue') === 'planche') await showView('page');
 })();
 </script>
 ${SETTINGS_OVERLAY}
@@ -998,6 +1132,7 @@ header{background:#1e293b;padding:.875rem 1.5rem;display:flex;justify-content:sp
 .card-img-wrap{position:relative;background:#0f172a;min-height:120px}
 .card-img-wrap img{width:100%;display:block;cursor:pointer}
 .card-img-wrap img:hover{opacity:.9}
+.card-pin{position:absolute;top:0;left:50%;transform:translateX(-50%);font-size:1.25rem;background:rgba(15,23,42,.85);border-radius:0 0 8px 8px;padding:0 .375rem}
 .no-img{display:flex;align-items:center;justify-content:center;min-height:120px;color:#475569;font-size:.8rem}
 .card-footer{padding:.625rem .75rem;background:#0f172a;border-top:1px solid #1e293b}
 .card-meta{display:flex;align-items:center;gap:.375rem;margin-bottom:.375rem;flex-wrap:wrap}
@@ -1192,7 +1327,8 @@ function renderGallery() {
     var heading = document.createElement('div');
     heading.className = 'project-heading';
     heading.innerHTML = '<h2>' + esc(project.name) + '</h2>'
-      + '<span class="render-count">' + renders.length + ' rendu' + (renders.length !== 1 ? 's' : '') + '</span>';
+      + '<span class="render-count">' + renders.length + ' rendu' + (renders.length !== 1 ? 's' : '') + '</span>'
+      + '<a href="/?projet=' + esc(project.id) + '&amp;vue=planche" style="color:#fb923c;font-size:.8rem">Planche BD</a>';
     section.appendChild(heading);
 
     if (!renders.length) {
@@ -1229,6 +1365,7 @@ function buildCard(projectId, render) {
   card.innerHTML =
     '<div class="drag-handle" title="Glisser pour réordonner">&#8597;</div>'
     + '<div class="card-img-wrap">'
+    +   (render.used ? '<span class="card-pin" title="Utilisé dans la planche BD">&#128204;</span>' : '')
     +   (imgSrc
           ? '<img src="' + imgSrc + '" alt="Rendu" loading="lazy" onclick="openLightbox(\\'' + render.id + '\\',\\'' + caption + '\\')">'
           : '<div class="no-img">Pas d&rsquo;image disponible</div>')
@@ -1388,7 +1525,11 @@ function closeCmp(e) {
 async function deleteRender(projectId, renderId) {
   if (!confirm('Supprimer ce rendu ? Le croquis original restera archivé.')) return;
   var resp = await fetch('/api/projects/' + projectId + '/renders/' + renderId, { method: 'DELETE' });
-  if (!resp.ok) { alert('Erreur lors de la suppression'); return; }
+  if (!resp.ok) {
+    var info = await resp.json().catch(function(){ return {}; });
+    alert(info.error || 'Erreur lors de la suppression');
+    return;
+  }
 
   // Remove card from DOM
   var card = document.querySelector('.render-card[data-render-id="' + renderId + '"]');

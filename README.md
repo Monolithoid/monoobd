@@ -140,6 +140,8 @@ The models are then cached in `/opt/ia/bd/models/hf-cache/` — later restarts a
 4. Click **Encrer** (ink) or **Coloriser** (colour)
 5. Wait 10-30 min (CPU, no GPU)
 6. Compare the original and the result side by side
+7. **Planche BD** (tab of the selected project): drag renders onto an A4 page, move, resize
+   and crop them, then download the page as a single PNG (2480 × 3508, 300 dpi)
 
 ---
 
