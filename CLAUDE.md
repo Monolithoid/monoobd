@@ -21,6 +21,7 @@ ia-bd/
 │   ├── settings-page.js # /settings page
 │   ├── comic-pages.js  # Comic page layouts: validation and storage
 │   ├── comic-page-view.js # /projects/:id/page editor and PNG export
+│   ├── favicon.js      # Site icon (SVG and generated PNGs)
 │   ├── package.json
 │   └── Dockerfile      # node:alpine
 ├── docker-compose.yml  # Full stack (inference + webapp)

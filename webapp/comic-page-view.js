@@ -1,5 +1,7 @@
 'use strict';
 
+const favicon = require('./favicon');
+
 const { PAGE, BORDERS, MIN_SIZE, MAX_ZOOM, MAX_PAGES, MAX_PANELS } = require('./comic-pages');
 
 const LIMITS = JSON.stringify({ ...PAGE, MIN_SIZE, MAX_ZOOM, MAX_PAGES, MAX_PANELS });
@@ -12,6 +14,7 @@ module.exports = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MonooBD — Planche BD</title>
+${favicon.links}
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
