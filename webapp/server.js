@@ -13,6 +13,7 @@ const crypto    = require('crypto');
 const backends  = require('./backends');
 const settings  = require('./settings');
 const comicPages = require('./comic-pages');
+const favicon   = require('./favicon');
 const COMIC_PAGE_HTML = require('./comic-page-view');
 const { page: SETTINGS_HTML, overlay: SETTINGS_OVERLAY } = require('./settings-page');
 
@@ -125,6 +126,8 @@ app.get('/auth', passport.authenticate('google', {
 }));
 
 app.get('/logout', (req, res) => req.logout(() => res.redirect('/')));
+
+favicon.register(app, sharp);
 
 // ── Pages ──────────────────────────────────────────────────────────────────────────────────
 
@@ -476,6 +479,7 @@ const HTML = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MonooBD</title>
+${favicon.links}
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
@@ -1113,6 +1117,7 @@ const GALLERY_HTML = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MonooBD — Galerie</title>
+${favicon.links}
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
