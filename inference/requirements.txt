@@ -6,4 +6,4 @@ numpy<3
 fastapi==0.165.0
 uvicorn[standard]==0.55.0
 pydantic==2.14.4
-pillow>=11
+pillow>=13.0.0
