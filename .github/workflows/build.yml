@@ -8,8 +8,16 @@ name: Build & Push — BD images
 #   DOCKERHUB_USERNAME : monolithoid
 #   DOCKERHUB_TOKEN    : Docker Hub → Account Settings → Security → New Access Token
 
+# Pull requests only build the images (no Docker Hub login, no push), so Dependabot
+# and feature branches are tested without secrets. Images are published from `main` only.
 on:
   push:
+    branches: [main]
+    paths:
+      - 'inference/**'
+      - 'webapp/**'
+      - '.github/workflows/build.yml'
+  pull_request:
     paths:
       - 'inference/**'
       - 'webapp/**'
@@ -51,6 +59,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Log in to Docker Hub
+        if: github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -83,7 +92,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          push: true
+          push: ${{ github.ref == 'refs/heads/main' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
@@ -146,7 +155,7 @@ jobs:
 
       - name: Build summary
         run: |
-          echo "## ${{ matrix.name }} published" >> $GITHUB_STEP_SUMMARY
+          echo "## ${{ matrix.name }} ${{ github.ref == 'refs/heads/main' && 'published' || 'built (not published)' }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Tag | Command |" >> $GITHUB_STEP_SUMMARY
           echo "|---|---|" >> $GITHUB_STEP_SUMMARY
