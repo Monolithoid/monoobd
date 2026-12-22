@@ -1,5 +1,5 @@
 diffusers==0.43.0
-transformers==5.24.1
+transformers==5.25.0
 accelerate==1.16.0
 huggingface_hub
 numpy<3
